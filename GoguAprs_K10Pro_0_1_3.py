@@ -56,7 +56,7 @@ DEBUG_SHOW_OBFUSCATED_COMMANDS = False
 DEBUG_SHOW_MEMORY_ACTIONS = False
 
 # TODO: remove the driver version when it's in mainline chirp
-DRIVER_VERSION = "Quansheng UV-K10 Pro driver ver: Gogu Aprs 0.1.3"
+DRIVER_VERSION = "Quansheng UV-K10 Pro driver ver: Gogu Aprs 0.1.3 (scan list fix)"
 FIRMWARE_VERSION_UPDATE = "https://github.com/armel/uv-k10pro-firmware-custom/releases"
 
 K10_HARDWARE_MODEL = 2
@@ -117,7 +117,8 @@ char name[16];
 
 #seekto 0x008000;
 struct {
-  u8 __UNUSED04:3,
+  u8 exclude:1,
+     __UNUSED04:2,
      compander:2,
      band:3;
   u8 scanlist;
@@ -787,7 +788,7 @@ K10_KEYACTIONS = [
     ("MODE", 10),
     ("RX MODE", 11),
     ("MAIN ONLY", 12),
-    ("PTT", 13),
+    ("PTT MODE", 13),
     ("WIDE / NARROW", 14),
     ("MUTE", 15),
     ("BEAM", 18),
@@ -1005,6 +1006,11 @@ def _readmem(serport, offset, length):
     if DEBUG_SHOW_MEMORY_ACTIONS:
         LOG.debug("readmem Received data len=0x%4.4x:\n%s",
                   len(rep), util.hexprint(rep))
+    # CMD_051B replies echo the address. Never accept a delayed block as
+    # the next one, even if the two payloads have the same length.
+    if (len(rep) != 8 + length or rep[:2] != b"\x1c\x05" or
+            struct.unpack_from("<HB", rep, 4) != (offset, length)):
+        raise errors.RadioError("Unexpected memory reply at 0x%04X" % offset)
     return rep[8:]
 
 
@@ -1027,7 +1033,7 @@ def _writemem(serport, data, offset):
     LOG.debug("writemem Received data: %s len=%i",
               util.hexprint(rep), len(rep))
 
-    if (rep[0] == 0x1e and
+    if (len(rep) >= 6 and rep[:2] == b"\x1e\x05" and
        rep[4] == (offset & 0xff) and
        rep[5] == (offset >> 8) & 0xff):
         return True
@@ -1212,6 +1218,24 @@ def _fm_upload(radio):
             _writemem(radio.pipe,bytes(data[i:i+128]),FM_NAMES+i)
     if _fm_read(radio.pipe)!=bytes(data): raise errors.RadioError("FM name verification failed")
 
+def _verify_scan_and_keys(radio):
+    # MR and paired VFO attributes, list names, resume state, list
+    # selection and priorities, MIX mask, MENU/beep, F1-F3 and key map.
+    image = radio.get_mmap()
+    for start, end in ((0x8000, 0x886E), (0xA008, 0xA010),
+                       (0xA0A8, 0xA0B0), (0xA130, 0xA138),
+                       (0xA170, 0xA178), (0xA180, 0xA18B)):
+        for addr in range(start, end, MEM_BLOCK):
+            size = min(MEM_BLOCK, end - addr)
+            expected = image[addr:addr + size]
+            actual = _readmem(radio.pipe, addr, size)
+            if actual != expected:
+                diff = next((i for i, pair in enumerate(zip(actual, expected))
+                             if pair[0] != pair[1]), min(len(actual), size))
+                raise errors.RadioError(
+                    "Scan/key settings verification failed at 0x%04X" % (addr + diff))
+
+
 def do_upload(radio):
     """upload configuration to radio eeprom"""
 
@@ -1284,6 +1308,9 @@ def do_upload(radio):
         if check[:4]!=profile[:4] or check[11:]!=profile[11:]:
             raise errors.RadioError("APRS verification failed")
     _fm_upload(radio)
+    status.msg = "Verifying channel attributes, scan lists and key assignments"
+    radio.status_fn(status)
+    _verify_scan_and_keys(radio)
     status.msg = "Uploaded OK"
     radio.status_fn(status)
 
@@ -1501,7 +1528,7 @@ class GoguAprsK10Radio(chirp_common.CloneModeRadio):
 
         rf.valid_skips = [""]
 
-        # This radio supports memories 1-250, 251-264 are the VFO memories
+        # 1024 regular memories followed by 14 special VFO entries.
         rf.memory_bounds = (1, MR_CHANNELS_MAX)
 
         # This is what the BK4819 chip supports
@@ -1614,12 +1641,10 @@ class GoguAprsK10Radio(chirp_common.CloneModeRadio):
         if rxtype >= len(TMODES):
             LOG.warning(f"Memory {mem.number}: Invalid rxcodeflag={rxtype} (expected 0-3), resetting to 0")
             rxtype = 0
-            _mem.rxcodeflag = 0
 
         if txtype >= len(TMODES):
             LOG.warning(f"Memory {mem.number}: Invalid txcodeflag={txtype} (expected 0-3), resetting to 0")
             txtype = 0
-            _mem.txcodeflag = 0
 
         rx_tmode = TMODES[rxtype]
         tx_tmode = TMODES[txtype]
@@ -1670,14 +1695,16 @@ class GoguAprsK10Radio(chirp_common.CloneModeRadio):
         else:
             ch_num = number - 1
 
+        if not 0 <= ch_num < MR_CHANNELS_MAX + 14:
+            raise errors.RadioError("Invalid channel number")
         mem.number = ch_num + 1
 
         # Access the correct structure based on channel type
         if ch_num < MR_CHANNELS_MAX:
-            # Regular memory channel (0-249)
+            # Regular memory channel (0-1023)
             _mem = self._memobj.channel[ch_num]
         else:
-            # VFO channel (250-263) -> vfo_channel[0-13] at 0x0fa0
+            # Two VFOs per band, stored at 0x9000
             vfo_index = ch_num - MR_CHANNELS_MAX
             _mem = self._memobj.vfo_channel[vfo_index]
 
@@ -1692,7 +1719,7 @@ class GoguAprsK10Radio(chirp_common.CloneModeRadio):
         if ch_num < MR_CHANNELS_MAX:
             _mem3 = self._memobj.ch_attr[ch_num]
             # Scan list assignment
-            tmpscn = _mem3.scanlist
+            tmpscn = list_def(int(_mem3.scanlist), SCANLIST_LIST, 0)
             tmp_comp = list_def(_mem3.compander, COMPANDER_LIST, 0)
         elif ch_num < MR_CHANNELS_MAX + 14:
             att_num = MR_CHANNELS_MAX + int((ch_num - MR_CHANNELS_MAX) / 2)
@@ -1732,7 +1759,11 @@ class GoguAprsK10Radio(chirp_common.CloneModeRadio):
             rs = RadioSetting("compander", "Compander", val)
             mem.extra.append(rs)
 
+            if ch_num < MR_CHANNELS_MAX:
+                mem.extra.append(RadioSetting("scan_exclude", "Exclude from scan",
+                                              RadioSettingValueBoolean(False)))
             val = RadioSettingValueList(self._get_scanlist_display_list())
+            val.set_mutable(ch_num < MR_CHANNELS_MAX)
             rs = RadioSetting("scanlists", "Scanlists", val)
             mem.extra.append(rs)
 
@@ -1784,9 +1815,7 @@ class GoguAprsK10Radio(chirp_common.CloneModeRadio):
             LOG.warning(f"Memory {mem.number}: Invalid modulation={modulation}, bandwidth={bandwidth}, "
                        f"using FM as default")
             mem.mode = "FM"  # Safe default instead of invalid string
-            # Also clean up the corrupt values
-            _mem.modulation = 0
-            _mem.bandwidth = 0
+            # Reading a memory must never modify the image.
 
         # tuning step
         tstep = int(_mem.step) & 63
@@ -1871,7 +1900,11 @@ class GoguAprsK10Radio(chirp_common.CloneModeRadio):
         rs.set_doc('Compnd: Do you want to compand on this frequency?')
         mem.extra.append(rs)
 
-        val = RadioSettingValueList(self._get_scanlist_display_list(), None, tmpscn)
+        if ch_num < MR_CHANNELS_MAX:
+            mem.extra.append(RadioSetting("scan_exclude", "Exclude from scan",
+                                          RadioSettingValueBoolean(int(_mem3.exclude))))
+        val = RadioSettingValueList(self._get_scanlist_display_list(), current_index=tmpscn)
+        val.set_mutable(ch_num < MR_CHANNELS_MAX)
         rs = RadioSetting("scanlists", "Scanlists (ChList)", val)
         rs.set_doc('ChList: Is this frequency is part of a scan list?')
         mem.extra.append(rs)
@@ -1894,7 +1927,7 @@ class GoguAprsK10Radio(chirp_common.CloneModeRadio):
         _mem = self._memobj
 
         mix_settings = list(self._iter_scan_mix_settings(settings))
-        if mix_settings:
+        if any(setting.changed() for setting in mix_settings):
             mix_mask = self._get_scan_mix_mask()
             for mix_setting in mix_settings:
                 index = int(mix_setting.get_name().replace("scanmix_list_", ""))
@@ -2061,7 +2094,7 @@ class GoguAprsK10Radio(chirp_common.CloneModeRadio):
 
             # Current State
             elif elname == "current_state":
-                _mem.current_state = int(element.value)
+                _mem.current_state = (int(_mem.current_state) & 0xF8) | (int(element.value) & 7)
 
 
             # Beep control
@@ -2306,7 +2339,10 @@ class GoguAprsK10Radio(chirp_common.CloneModeRadio):
 
             # scanlist stuff
             if elname == "slDef":
-                _mem.sl.slDef = SCANLIST_SELECT_VALUES[int(element.value)]
+                selected = SCANLIST_SELECT_VALUES[int(element.value)]
+                _mem.sl.slDef = selected
+                # On boot, resume mode 1 restores the list from A00F.
+                _mem.current_state = (int(_mem.current_state) & 7) | (selected << 3)
 
             elif elname == "slPriorEnab":
                 _mem.sl.slPriorEnab = int(element.value)
@@ -2426,14 +2462,16 @@ class GoguAprsK10Radio(chirp_common.CloneModeRadio):
             radio_setting.append(rs)
 
         # Programmable keys
-        def get_action(action_num):
-            """"get actual key action"""
+        def get_action(action_num, erased_default=0):
+            """Match settings.c defaults and use the stored ID, not the menu row."""
             action_num = int(action_num)
-            if action_num not in K10_KEYACTION_IDS:
+            if action_num >= 30:
+                action_num = erased_default
+            elif action_num not in K10_KEYACTION_IDS:
                 action_num = 0
             return RadioSettingValueMap(K10_KEYACTIONS, mem_val=action_num)
 
-        val1s = get_action(_mem.key1_shortpress_action)
+        val1s = get_action(_mem.key1_shortpress_action, 2)
         rs = RadioSetting("key1_shortpress_action",
                           "Side Key 1 Short Press (F1Shrt)", val1s)
         rs.set_doc('F1Shrt: Select the action to do when pressing F1 key for a ' + \
@@ -2447,7 +2485,7 @@ class GoguAprsK10Radio(chirp_common.CloneModeRadio):
                    'LONG time, F1 key is located on the left side, first key under PTT')
         keya.append(rs)
 
-        val2s = get_action(_mem.key2_shortpress_action)
+        val2s = get_action(_mem.key2_shortpress_action, 3)
         rs = RadioSetting("key2_shortpress_action",
                           "Side Key 2 Short Press (F2Shrt)", val2s)
         rs.set_doc('F2Shrt: Select the action to do when pressing F2 key for a ' + \
@@ -2767,13 +2805,13 @@ class GoguAprsK10Radio(chirp_common.CloneModeRadio):
             ch_list.append("Channel M" + str(ch))
         ch_list.append("None")
 
-        tmpch = list_def(_mem.sl.slPriorCh1, ch_list, 0)
+        tmpch = list_def(_mem.sl.slPriorCh1, ch_list, MR_CHANNELS_MAX)
         val = RadioSettingValueList(ch_list, None, tmpch)
         rs = RadioSetting("slPriorCh1", "Priority Channel 1", val)
         rs.set_doc('Priority channel 1: Select the channel you want for Priority Channel 1')
         scanl.append(rs)
 
-        tmpch = list_def(_mem.sl.slPriorCh2, ch_list, 0)
+        tmpch = list_def(_mem.sl.slPriorCh2, ch_list, MR_CHANNELS_MAX)
         val = RadioSettingValueList(ch_list, None, tmpch)
         rs = RadioSetting("slPriorCh2", "Priority Channel 2", val)
         rs.set_doc('Priority channel 2: Select the channel you want for Priority Channel 2')
@@ -3428,23 +3466,24 @@ class GoguAprsK10Radio(chirp_common.CloneModeRadio):
         This is called when a user edits a memory in the UI
         """
         number = memory.number-1
-        att_num = number if number < MR_CHANNELS_MAX else MR_CHANNELS_MAX + int((number - MR_CHANNELS_MAX) / 2)
+        if not 0 <= number < MR_CHANNELS_MAX + 14:
+            raise errors.RadioError("Invalid channel number")
+        att_num = number if number < MR_CHANNELS_MAX else MR_CHANNELS_MAX + (number - MR_CHANNELS_MAX) // 2
 
         # Get a low-level memory object mapped to the image
         # Access the correct structure based on channel type
         if number < MR_CHANNELS_MAX:
-            # Regular memory channel (0-249)
+            # Regular memory channel (0-1023)
             _mem_chan = self._memobj.channel[number]
         else:
-            # VFO channel (250-263) -> vfo_channel[0-13] at 0x0fa0
+            # Two VFOs per band, stored at 0x9000
             vfo_index = number - MR_CHANNELS_MAX
             _mem_chan = self._memobj.vfo_channel[vfo_index]
 
         _mem_attr = self._memobj.ch_attr[att_num]
 
-        # Initialize scanlist fields (new 5-bit field and old 1-bit flags)
-        _mem_attr.scanlist = 0
-        _mem_attr.compander = 0
+        new_channel = int(_mem_chan.freq) in (0, 0xffffffff)
+        old_step = int(_mem_chan.step)
 
         # empty memory
         if memory.empty:
@@ -3455,24 +3494,47 @@ class GoguAprsK10Radio(chirp_common.CloneModeRadio):
                 _mem_chname.set_raw(b"\x20" * 16)
 
                 # deleted marker: 0xFFFF
-                _mem_attr = self._memobj.ch_attr[number]   # ou att_num, ici c'est pareil pour MR
                 _mem_attr.set_raw(b"\xFF\xFF")
 
             return memory
 
-        # find band
-        band = self._find_band(memory.freq)
+        # Imports and partial edits may supply a list, a settings group,
+        # or no extra fields. An absent setting is not an explicit OFF.
+        extras = memory.extra or []
+        if not hasattr(extras, "keys"):
+            extras = {setting.get_name(): setting for setting in extras}
+
+        def get_setting(name, old):
+            if name in extras:
+                return int(extras[name].value)
+            return 0 if new_channel else int(old)
+
+        if number < MR_CHANNELS_MAX:
+            erased = _mem_attr.get_raw() == b"\xff\xff"
+            previous = 0 if erased else int(_mem_attr.scanlist)
+            selected = get_setting("scanlists", previous)
+            if not 0 <= selected <= SCAN_LIST_MODE_ALL:
+                raise errors.RadioError("Invalid scan list for channel %d" % memory.number)
+            if new_channel or erased:
+                # Erased flash also has the firmware's exclude bit set.
+                _mem_attr.set_raw(b"\x00\x00")
+            _mem_attr.scanlist = selected
+            _mem_attr.exclude = get_setting("scan_exclude", _mem_attr.exclude)
+
+        # A/B VFO records share their fixed band's attribute entry.
+        band = (self._find_band(memory.freq) if number < MR_CHANNELS_MAX
+                else att_num - MR_CHANNELS_MAX)
 
         # mode
         tmp_mode = self.get_features().valid_modes.index(memory.mode)
-        _mem_chan.modulation = tmp_mode / 2
+        _mem_chan.modulation = tmp_mode // 2
         _mem_chan.bandwidth = tmp_mode % 2
         if memory.mode == "USB":
             _mem_chan.bandwidth = 1  # narrow
 
         # frequency/offset
-        _mem_chan.freq = memory.freq/10
-        _mem_chan.offset = memory.offset/10
+        _mem_chan.freq = int(memory.freq) // 10
+        _mem_chan.offset = int(memory.offset) // 10
 
         if memory.duplex == "":
             _mem_chan.offsetDir = FLAGS1_OFFSET_NONE
@@ -3481,12 +3543,9 @@ class GoguAprsK10Radio(chirp_common.CloneModeRadio):
         elif memory.duplex == '+':
             _mem_chan.offsetDir = FLAGS1_OFFSET_PLUS
 
-        # set band
-
-#        _mem_attr.is_free = 0
         _mem_attr.band = band
 
-        # channels >200 are the 14 VFO chanells and don't have names
+        # Only regular channels have names.
         if number < MR_CHANNELS_MAX:
             _mem_chname = self._memobj.channelname[number]
             tag = memory.name.ljust(10) + "\x00"*6
@@ -3518,21 +3577,15 @@ class GoguAprsK10Radio(chirp_common.CloneModeRadio):
 
         # -------- EXTRA SETTINGS
 
-        def get_setting(name, def_val):
-            if name in memory.extra:
-                return int(memory.extra[name].value)
-            return def_val
-
-        _mem_chan.step = int(_mem_chan.step) | (get_setting("no_roger", 0) << 6)
-        _mem_chan.scramble = get_setting("scramble", 0)
-        _mem_chan.txLock = get_setting("txLock", 0)
-        _mem_chan.busyChLockout = get_setting("busyChLockout", False)
-        _mem_chan.dtmf_pttid = get_setting("pttid", 0)
-        _mem_chan.freq_reverse = get_setting("frev", False)
-        _mem_chan.dtmf_decode = get_setting("dtmfdecode", False)
-        _mem_attr.compander = get_setting("compander", 0)
-        if number < MR_CHANNELS_MAX:
-            tmp_val = get_setting("scanlists", 0)
-            _mem_attr.scanlist = tmp_val
+        no_roger = old_step != 0xff and bool(old_step & 0x40)
+        _mem_chan.step = int(_mem_chan.step) | (get_setting("no_roger", no_roger) << 6)
+        _mem_chan.scramble = get_setting("scramble", _mem_chan.scramble)
+        _mem_chan.txLock = get_setting("txLock", _mem_chan.txLock)
+        _mem_chan.busyChLockout = get_setting("busyChLockout", _mem_chan.busyChLockout)
+        _mem_chan.dtmf_pttid = get_setting("pttid", _mem_chan.dtmf_pttid)
+        _mem_chan.freq_reverse = get_setting("frev", _mem_chan.freq_reverse)
+        _mem_chan.dtmf_decode = get_setting("dtmfdecode", _mem_chan.dtmf_decode)
+        if number < MR_CHANNELS_MAX or "compander" in extras:
+            _mem_attr.compander = get_setting("compander", _mem_attr.compander)
 
         return memory
