@@ -2,7 +2,36 @@
 
 **GOGUFW APRS Messenger 0.1.3** brings APRS messaging, packet monitoring and GPS beacons to the Quansheng UV-K10 Pro. You can keep your voice frequencies on VFO A and B while the radio checks a separate APRS frequency in the background.
 
-This project builds on F4HWN Fusion 8.0.0. It includes the firmware, a [CHIRP driver](GoguAprs_K10Pro_0_1_3.py) and four companion apps for UV Studio.
+Built on **F4HWN Fusion 8.0.0** for the UV-K10 Pro, this firmware retains **Fusion multiboot support** and works with UV Studio.
+
+## Install v0.1.3
+
+> [!IMPORTANT]
+> **Install all four apps separately in UV Studio.** The firmware package contains the firmware and its assets. FM VFO, FM Memory, Search and Spectrum each require their own app file for the corresponding shortcuts to work.
+
+1. Back up your radio settings and channels. Download the firmware and all four apps from the [v0.1.3 release](https://github.com/Gogu-Qs/uv-k10-pro-gogu-aprs-messenger/releases/tag/v0.1.3).
+2. Use UV Studio to install `GOGUFW-APRS-K10Pro-v0.1.3.bin`.
+3. Open the UV Studio app manager and install **`FMVFO.app`**, **`FMMemory.app`**, **`Search.app`** and **`Spectrum.app`**. Both FM apps are required to switch between tuning and memory with **V/M**.
+4. If you use CHIRP, load the [v0.1.3 CHIRP module](https://github.com/Gogu-Qs/uv-k10-pro-gogu-aprs-messenger/releases/download/v0.1.3/GoguAprs_K10Pro_0_1_3.py) and download a fresh image from the radio.
+
+## Background APRS reception
+
+Set **APFreq** to your local APRS frequency and enable APRS. You can leave VFO A on a repeater and VFO B on a simplex channel, then tune either one without changing the APRS frequency. The radio checks **APFreq** in the background even when Messenger is closed. Neither VFO needs to be reserved for APRS.
+
+The radio shares one receiver between voice and APRS. It briefly tunes to the APRS frequency during idle periods and can stay longer when it detects activity. Voice reception and PTT take priority. Power saving limits listening to wake periods. Packets can be missed while the receiver is busy or asleep.
+
+## What changes from F4HWN Fusion 8.0.0?
+
+GOGU keeps Fusion's GPS, multiboot and overlay app support. The following changes apply to this build.
+
+| Area | GOGU APRS Messenger v0.1.3 |
+| --- | --- |
+| APRS | GOGU Messenger replaces the original APRS menus. It adds independent background monitoring, an inbox, sent messages with ACK tracking and a packet log. |
+| Beacons | Use the global MyCall, select GPS or a fixed position, set APRS transmit power and schedule automatic beacons. |
+| Radio controls | Assign APRS actions to side keys, send a call tone with F + 9 and disable Roger per channel. The display adds a clock, date and APRS status icons. |
+| FM and Search | Two linked FM apps support named stations. The Search app handles frequency and tone searches outside the main firmware. |
+| Spectrum | Spectrum remains an app. The GOGU version switches between frequency sweeps with up to 512 samples and memory scans by list. |
+| Omitted features | This build leaves out Full Watch, VOX, RF Log, K5Viewer, Action Picker, Rescue Ops, logos and F4HWN QR codes. |
 
 ## What's new in GOGUFW
 
@@ -64,7 +93,7 @@ The driver reads back channel attributes, scan settings and key assignments afte
 
 ## Companion apps
 
-Build the apps separately and install them with the UV Studio app manager. Install both FM apps to switch between tuning and saved stations with **V/M**. Use **BAND** to cycle through broadcast bands.
+Use the four release files listed below or build them from source. In either FM app, press **V/M** to switch between tuning and saved stations. Use **BAND** to cycle through broadcast bands.
 
 | App | Features | Build output |
 | --- | --- | --- |
