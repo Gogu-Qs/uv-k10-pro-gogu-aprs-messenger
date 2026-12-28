@@ -2,6 +2,8 @@
 
 **GOGUFW APRS Messenger 0.1.3** brings APRS messaging, packet monitoring and GPS beacons to the Quansheng UV-K10 Pro. You can keep your voice frequencies on VFO A and B while the radio checks a separate APRS frequency in the background.
 
+**Open APRS Messenger** from the K10 main screen by pressing **F + MENU** or holding **2**.
+
 Built on **F4HWN Fusion 8.0.0** for the UV-K10 Pro, this firmware retains **Fusion multiboot support** and works with UV Studio.
 
 ## Install v0.1.3
