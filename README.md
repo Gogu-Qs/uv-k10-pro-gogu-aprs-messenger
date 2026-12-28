@@ -60,7 +60,7 @@ The radio remembers the last working GPS serial speed, checks whether GPS and Be
 
 1. Set **MyCall** in the Radio menu. The messenger uses this shared callsign. Set the numeric suffix separately under **APSSID**.
 2. In the APRS menu, set **APFreq** to your local APRS frequency and **APPwr** to the desired transmit power. Enable APRS and turn on ACK if you want delivery confirmation.
-3. With the K10 keypad layout, hold **2** to open the messenger. Choose **Compose** and enter the destination. In letter mode, tap **1** for the hyphen and hold a number key for a digit. For example, enter `TA4CCG-5`.
+3. With the K10 keypad layout, press **F + MENU** or hold **2** to open the messenger. Choose **Compose** and enter the destination. In letter mode, tap **1** for the hyphen and hold a number key for a digit. For example, enter `TA4CCG-5`.
 4. Press **MENU** to write the message, then **MENU** again to send. Follow the delivery status in **Sent**.
 
 For position reports, set **APPos** to **GPS** or **FIXED**. Enter fixed coordinates under **APFix**. Set **APBcn** to **OFF**, **30s**, **1m**, **5m**, **10m** or **30m**. You can also choose a symbol, path and beacon comment.
@@ -71,7 +71,7 @@ These shortcuts use the **K10** keypad layout. Press **F** followed by the indic
 
 | Keys | Action |
 | --- | --- |
-| Hold **2** | Open APRS Messenger |
+| **F + MENU** or hold **2** | Open APRS Messenger |
 | **F + 0** | Open FM VFO |
 | Hold **0** | Open FM Memory |
 | Hold **4** | Start frequency search |
