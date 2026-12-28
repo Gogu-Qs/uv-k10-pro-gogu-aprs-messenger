@@ -9,9 +9,9 @@ Built on **F4HWN Fusion 8.0.0** for the UV-K10 Pro, this firmware retains **Fusi
 > [!IMPORTANT]
 > **Install all four apps separately in UV Studio.** The firmware package contains the firmware and its assets. FM VFO, FM Memory, Search and Spectrum each require their own app file for the corresponding shortcuts to work.
 
-1. Back up your radio settings and channels. Download the firmware and all four apps from the [v0.1.3 release](https://github.com/Gogu-Qs/uv-k10-pro-gogu-aprs-messenger/releases/tag/v0.1.3).
+1. Back up your radio settings and channels. Download the firmware and the four-app ZIP archive from the [v0.1.3 release](https://github.com/Gogu-Qs/uv-k10-pro-gogu-aprs-messenger/releases/tag/v0.1.3).
 2. Use UV Studio to install `GOGUFW-APRS-K10Pro-v0.1.3.bin`.
-3. Open the UV Studio app manager and install **`FMVFO.app`**, **`FMMemory.app`**, **`Search.app`** and **`Spectrum.app`**. Both FM apps are required to switch between tuning and memory with **V/M**.
+3. Extract `GOGU-Apps-K10Pro-v0.1.3.zip`. Open the UV Studio app manager and install **`FMVFO.app`**, **`FMMemory.app`**, **`Search.app`** and **`Spectrum.app`**. Both FM apps are required to switch between tuning and memory with **V/M**.
 4. If you use CHIRP, load the [v0.1.3 CHIRP module](https://github.com/Gogu-Qs/uv-k10-pro-gogu-aprs-messenger/releases/download/v0.1.3/GoguAprs_K10Pro_0_1_3.py) and download a fresh image from the radio.
 
 ## Background APRS reception
